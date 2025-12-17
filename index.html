@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aurora Assistant</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #f8f9fa; }
+        @keyframes fade-in { 
+            from { opacity: 0; transform: translateY(-10px); } 
+            to { opacity: 1; transform: translateY(0); } 
+        }
+        .animate-fade-in { 
+            animation: fade-in 1s ease-out forwards; 
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // --- ICONS (Inline SVGs to replace lucide-react) ---
+        const MessageSquare = ({ size = 24, className = "" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+            </svg>
+        );
+
+        const Sparkles = ({ size = 24, className = "" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+                <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path>
+                <path d="M5 3v4"></path>
+                <path d="M9 3v4"></path>
+                <path d="M3 5h4"></path>
+                <path d="M3 9h4"></path>
+            </svg>
+        );
+
+        const Mic = ({ size = 24, className = "" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                <line x1="12" x2="12" y1="19" y2="22"></line>
+            </svg>
+        );
+
+        const Palette = ({ size = 24, className = "" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+                <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle>
+                <circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle>
+                <circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle>
+                <circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle>
+                <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path>
+            </svg>
+        );
+
+        const Droplets = ({ size = 24, className = "" }) => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+                <path d="M7 16.3c2.2 0 4-1.83 4-4.05 0-1.16-.57-2.26-1.71-3.19S7.29 6.75 7 5.3c-.29 1.45-1.14 2.84-2.29 3.76S3 11.1 3 12.25c0 2.22 1.8 4.05 4 4.05z"></path>
+                <path d="M12.56 6.6A10.97 10.97 0 0 0 14 3.02c.5 2.5 2 4.9 4 6.5s3 3.5 3 5.5a6.98 6.98 0 0 1-11.91 4.97"></path>
+            </svg>
+        );
+
+        // --- AUDIO SYSTEM ---
+        const playSound = (type, ctxRef) => {
+            if (!ctxRef.current) {
+                ctxRef.current = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            const ctx = ctxRef.current;
+            if (ctx.state === 'suspended') ctx.resume();
+
+            const now = ctx.currentTime;
+            const gain = ctx.createGain();
+            gain.connect(ctx.destination);
+
+            if (type === 'bubble') {
+                const osc = ctx.createOscillator();
+                osc.connect(gain);
+                osc.type = 'sine';
+                const baseFreq = 800 + Math.random() * 300;
+                osc.frequency.setValueAtTime(baseFreq, now);
+                osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.1, now + 0.15);
+                gain.gain.setValueAtTime(0, now);
+                gain.gain.linearRampToValueAtTime(0.04, now + 0.01);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+                osc.start(now);
+                osc.stop(now + 0.15);
+
+            } else if (type === 'color') {
+                const root = 300 + Math.random() * 200;
+                [0, 4, 7].forEach((semitone, i) => {
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.connect(g);
+                    g.connect(ctx.destination);
+                    osc.type = 'sine';
+                    osc.frequency.value = root * Math.pow(2, semitone/12);
+                    g.gain.setValueAtTime(0, now);
+                    g.gain.linearRampToValueAtTime(0.03, now + 0.05 + i * 0.02);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+                    osc.start(now);
+                    osc.stop(now + 1.5);
+                });
+
+            } else if (type === 'hug') {
+                // Ethereal "Liquid Melt" Sound
+                const root = 220; // A3 Base
+                const intervals = [0, 4, 7, 11, 14]; 
+                
+                intervals.forEach((semitone, i) => {
+                    const osc = ctx.createOscillator();
+                    const g = ctx.createGain();
+                    osc.connect(g);
+                    g.connect(ctx.destination);
+                    osc.type = 'sine'; 
+
+                    const freq = root * Math.pow(2, semitone/12);
+                    osc.frequency.setValueAtTime(freq, now);
+                    // Slight downward pitch glide to simulate melting
+                    osc.frequency.exponentialRampToValueAtTime(freq * 0.98, now + 6.0);
+
+                    g.gain.setValueAtTime(0, now);
+                    // Slow, staggered swell in
+                    g.gain.linearRampToValueAtTime(0.02, now + 1.5 + (i * 0.2)); 
+                    // Long, gentle fade out
+                    g.gain.exponentialRampToValueAtTime(0.001, now + 9.0);
+                    
+                    osc.start(now);
+                    osc.stop(now + 9.0);
+                });
+
+                // Add a low frequency "presence"
+                const sub = ctx.createOscillator();
+                const subG = ctx.createGain();
+                sub.connect(subG);
+                subG.connect(ctx.destination);
+                sub.type = 'sine';
+                sub.frequency.value = 55; // A1
+                subG.gain.setValueAtTime(0, now);
+                subG.gain.linearRampToValueAtTime(0.06, now + 2.0); // Slow rise
+                subG.gain.exponentialRampToValueAtTime(0.001, now + 9.0);
+                sub.start(now);
+                sub.stop(now + 9.0);
+            }
+        };
+
+        // --- MAIN APP COMPONENT ---
+        const App = () => {
+            const mountRef = useRef(null);
+            const audioCtxRef = useRef(null);
+            const [isHovered, setIsHovered] = useState(false);
+            const [showChat, setShowChat] = useState(false);
+            
+            // States
+            const moodRef = useRef('neutral');
+            const moodTimeoutRef = useRef(null);
+            const [isHugging, setIsHugging] = useState(false);
+
+            // Color Palettes
+            const palettes = [
+                { name: 'Aurora', c1: '#4d99f2', c2: '#00e5e5', c3: '#9933e3' },
+                { name: 'Sunset', c1: '#ff6b6b', c2: '#ffd93d', c3: '#ff8e3c' },
+                { name: 'Forest', c1: '#2ecc71', c2: '#f1c40f', c3: '#1abc9c' },
+                { name: 'Berry',  c1: '#e056fd', c2: '#be2edd', c3: '#ff7979' },
+                { name: 'Ocean',  c1: '#00a8ff', c2: '#0097e6', c3: '#f5f6fa' },
+                { name: 'Mint',   c1: '#55efc4', c2: '#81ecec', c3: '#00b894' },
+            ];
+            
+            const paletteRef = useRef(palettes[0]);
+
+            // --- SHADERS ---
+            const noiseFunctions = `
+                vec4 permute(vec4 x) { return mod(((x*34.0)+1.0)*x, 289.0); }
+                vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }
+                
+                float snoise(vec3 v){
+                    const vec2  C = vec2(1.0/6.0, 1.0/3.0) ;
+                    const vec4  D = vec4(0.0, 0.5, 1.0, 2.0);
+
+                    vec3 i  = floor(v + dot(v, C.yyy) );
+                    vec3 x0 = v - i + dot(i, C.xxx) ;
+
+                    vec3 g = step(x0.yzx, x0.xyz);
+                    vec3 l = 1.0 - g;
+                    vec3 i1 = min( g.xyz, l.zxy );
+                    vec3 i2 = max( g.xyz, l.zxy );
+
+                    vec3 x1 = x0 - i1 + 1.0 * C.xxx;
+                    vec3 x2 = x0 - i2 + 2.0 * C.xxx;
+                    vec3 x3 = x0 - 1.0 + 3.0 * C.xxx;
+
+                    i = mod(i, 289.0 ); 
+                    vec4 p = permute( permute( permute( 
+                                i.z + vec4(0.0, i1.z, i2.z, 1.0 ))
+                            + i.y + vec4(0.0, i1.y, i2.y, 1.0 )) 
+                            + i.x + vec4(0.0, i1.x, i2.x, 1.0 ));
+
+                    float n_ = 1.0/7.0; 
+                    vec3  ns = n_ * D.wyz - D.xzx;
+
+                    vec4 j = p - 49.0 * floor(p * ns.z * ns.z);  
+
+                    vec4 x_ = floor(j * ns.z);
+                    vec4 y_ = floor(j - 7.0 * x_ );   
+
+                    vec4 x = x_ *ns.x + ns.yyyy;
+                    vec4 y = y_ *ns.x + ns.yyyy;
+                    vec4 h = 1.0 - abs(x) - abs(y);
+
+                    vec4 b0 = vec4( x.xy, y.xy );
+                    vec4 b1 = vec4( x.zw, y.zw );
+
+                    vec4 s0 = floor(b0)*2.0 + 1.0;
+                    vec4 s1 = floor(b1)*2.0 + 1.0;
+                    vec4 sh = -step(h, vec4(0.0));
+
+                    vec4 a0 = b0.xzyw + s0.xzyw*sh.xxyy ;
+                    vec4 a1 = b1.xzyw + s1.xzyw*sh.zzww ;
+
+                    vec3 p0 = vec3(a0.xy,h.x);
+                    vec3 p1 = vec3(a0.zw,h.y);
+                    vec3 p2 = vec3(a1.xy,h.z);
+                    vec3 p3 = vec3(a1.zw,h.w);
+
+                    vec4 norm = taylorInvSqrt(vec4(dot(p0,p0), dot(p1,p1), dot(p2, p2), dot(p3,p3)));
+                    p0 *= norm.x;
+                    p1 *= norm.y;
+                    p2 *= norm.z;
+                    p3 *= norm.w;
+
+                    vec4 m = max(0.6 - vec4(dot(x0,x0), dot(x1,x1), dot(x2,x2), dot(x3,x3)), 0.0);
+                    m = m * m;
+                    return 42.0 * dot( m*m, vec4( dot(p0,x0), dot(p1,x1), 
+                                                    dot(p2,x2), dot(p3,x3) ) );
+                }
+            `;
+
+            const vertexShader = `
+                uniform float uTime;
+                uniform float uHugProgress; // 0.0 to 1.0
+
+                varying vec2 vUv;
+                varying vec3 vNormal;
+                varying vec3 vViewPosition;
+                varying float vWave; 
+
+                ${noiseFunctions}
+
+                void main() {
+                    vUv = uv;
+                    vNormal = normalize(normalMatrix * normal);
+                    
+                    vec3 pos = position;
+
+                    // 1. Foggy Edge Displacement
+                    float edgeNoise = snoise(vec3(pos * 1.5 + uTime * 0.2));
+                    pos += normal * edgeNoise * 0.1;
+
+                    // 2. Melting Liquid Hug Logic
+                    float melt = smoothstep(0.0, 1.0, uHugProgress);
+                    
+                    // FLUID WAVE CALCULATION
+                    float timeScale = uTime * 0.8; 
+                    
+                    float w1 = sin(pos.x * 1.2 + pos.y * 0.5 + timeScale);
+                    float w2 = sin(pos.y * 0.8 - pos.x * 0.3 + timeScale * 1.1 + 2.0);
+                    float w3 = sin((pos.x + pos.y) * 0.5 - timeScale * 0.5);
+                    
+                    float bigWave = (w1 + w2 + w3) * 0.2; 
+                    float ripples = snoise(vec3(pos.xy * 0.8, timeScale * 0.3)) * 0.2;
+                    float waveDisplacement = (bigWave + ripples) * melt;
+                    
+                    vWave = waveDisplacement;
+
+                    pos.x += waveDisplacement * 0.4;
+                    pos.y += waveDisplacement * 0.3; 
+                    
+                    float expand = 1.0 + melt * 1.2; 
+                    pos.xy *= expand;
+                    
+                    float centerDist = length(uv - 0.5);
+                    float zBulge = (1.0 - centerDist) * melt * 1.0; 
+                    pos.z += zBulge;
+
+                    vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+                    vViewPosition = -mvPosition.xyz;
+                    gl_Position = projectionMatrix * mvPosition;
+                }
+            `;
+
+            const fragmentShader = `
+                uniform float uTime;
+                uniform float uHugProgress;
+                uniform vec3 uColor1;
+                uniform vec3 uColor2;
+                uniform vec3 uColor3;
+                
+                varying vec2 vUv;
+                varying vec3 vNormal;
+                varying vec3 vViewPosition;
+                varying float vWave;
+
+                ${noiseFunctions}
+
+                void main() {
+                    vec3 viewDir = normalize(vViewPosition);
+                    float fresnel = dot(viewDir, vNormal);
+                    
+                    float edgeAlpha = pow(fresnel, 3.0); 
+                    edgeAlpha = smoothstep(0.0, 0.9, edgeAlpha);
+
+                    vec3 colorBlue = uColor1; 
+                    vec3 colorCyan = uColor2;
+                    vec3 colorViolet = uColor3;
+
+                    float n1 = snoise(vec3(vUv * 2.5, uTime * 0.15));
+                    float n2 = snoise(vec3(vUv * 5.0 + 5.0, uTime * 0.25));
+
+                    vec3 color = mix(colorBlue, colorCyan, n1 * 0.5 + 0.5);
+                    color = mix(color, colorViolet, n2 * 0.4);
+
+                    color += vec3(0.1, 0.1, 0.2); 
+
+                    float finalAlpha = 0.6 * edgeAlpha;
+
+                    gl_FragColor = vec4(color, finalAlpha);
+                }
+            `;
+
+            const emotions = {
+                neutral: { eyeScale: { x: 1, y: 1 }, browLeft: { y: 0, rot: 0 }, browRight: { y: 0, rot: 0 } },
+                happy: { eyeScale: { x: 1.1, y: 0.3 }, browLeft: { y: 0.1, rot: 0.3 }, browRight: { y: 0.1, rot: -0.3 } },
+                relaxed: { eyeScale: { x: 1.1, y: 0.1 }, browLeft: { y: 0.05, rot: 0.1 }, browRight: { y: 0.05, rot: -0.1 } },
+                surprised: { eyeScale: { x: 1.4, y: 1.4 }, browLeft: { y: 0.3, rot: 0 }, browRight: { y: 0.3, rot: 0 } },
+                hug: { eyeScale: { x: 1.2, y: 0.1 }, browLeft: { y: 0.15, rot: 0.05 }, browRight: { y: 0.15, rot: -0.05 } }
+            };
+
+            useEffect(() => {
+                if (!mountRef.current) return;
+
+                const scene = new THREE.Scene();
+                scene.background = new THREE.Color('#f8f9fa'); 
+                scene.fog = new THREE.FogExp2(0xf8f9fa, 0.03); 
+
+                const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+                camera.position.z = 8;
+
+                const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                mountRef.current.appendChild(renderer.domElement);
+
+                // Bubbles
+                const bubbleGroup = new THREE.Group();
+                scene.add(bubbleGroup);
+                const bubbles = []; 
+                const bubbleGeo = new THREE.SphereGeometry(1, 16, 16);
+                const bubbleMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.4 });
+
+                const spawnBubble = (xOffset) => {
+                    const bubble = new THREE.Mesh(bubbleGeo, bubbleMat.clone());
+                    const targetScale = 0.1 + Math.random() * 0.15;
+                    bubble.scale.setScalar(0);
+                    bubble.position.set(
+                        (Math.random() - 0.5) * 3 + xOffset * 0.001, 
+                        (Math.random() - 0.5) * 2,
+                        2.0 + Math.random()
+                    );
+                    bubbleGroup.add(bubble);
+                    bubbles.push({ mesh: bubble, speed: 0.01 + Math.random() * 0.02, life: 1.0, maxScale: targetScale, growSpeed: 0.05 });
+                    playSound('bubble', audioCtxRef);
+                };
+
+                // Head
+                const headGroup = new THREE.Group();
+                scene.add(headGroup);
+
+                const sphereGeometry = new THREE.IcosahedronGeometry(2.0, 60); 
+                const shaderMaterial = new THREE.ShaderMaterial({
+                    vertexShader,
+                    fragmentShader,
+                    uniforms: { 
+                        uTime: { value: 0 },
+                        uHugProgress: { value: 0 },
+                        uColor1: { value: new THREE.Color(paletteRef.current.c1) },
+                        uColor2: { value: new THREE.Color(paletteRef.current.c2) },
+                        uColor3: { value: new THREE.Color(paletteRef.current.c3) },
+                    },
+                    transparent: true,
+                    blending: THREE.NormalBlending, 
+                    side: THREE.DoubleSide,
+                    depthWrite: false, 
+                });
+
+                const headSphere = new THREE.Mesh(sphereGeometry, shaderMaterial);
+                headGroup.add(headSphere);
+
+                // Face
+                const faceGroup = new THREE.Group();
+                headGroup.add(faceGroup);
+                
+                const whiteTubeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+                const eyeGeo = new THREE.SphereGeometry(0.07, 16, 16);
+                const leftEye = new THREE.Mesh(eyeGeo, whiteTubeMat);
+                const rightEye = new THREE.Mesh(eyeGeo, whiteTubeMat);
+                leftEye.position.set(-0.4, 0.2, 2.5);
+                rightEye.position.set(0.4, 0.2, 2.5);
+                faceGroup.add(leftEye);
+                faceGroup.add(rightEye);
+
+                const createEyebrowGroup = (isLeft) => {
+                    const group = new THREE.Group();
+                    const curve = new THREE.CatmullRomCurve3([
+                        new THREE.Vector3(-0.25, -0.05, 0), 
+                        new THREE.Vector3(0, 0.05, 0.05), 
+                        new THREE.Vector3(0.25, -0.05, 0)
+                    ]);
+                    const tubeGeo = new THREE.TubeGeometry(curve, 20, 0.015, 8, false);
+                    const mesh = new THREE.Mesh(tubeGeo, whiteTubeMat);
+                    group.add(mesh);
+                    group.position.set(isLeft ? -0.4 : 0.4, 0.8, 2.45);
+                    group.rotation.y = isLeft ? 0.3 : -0.3;
+                    return group;
+                };
+
+                const leftBrowGroup = createEyebrowGroup(true);
+                const rightBrowGroup = createEyebrowGroup(false);
+                const leftBrowBasePathY = leftBrowGroup.position.y;
+                const rightBrowBasePathY = rightBrowGroup.position.y;
+                faceGroup.add(leftBrowGroup);
+                faceGroup.add(rightBrowGroup);
+
+                const noseCurve = new THREE.CatmullRomCurve3([
+                    new THREE.Vector3(-0.06, 0.12, 2.55), 
+                    new THREE.Vector3(-0.09, -0.12, 2.58), 
+                    new THREE.Vector3(0.12, -0.15, 2.55)  
+                ]);
+                const noseGeo = new THREE.TubeGeometry(noseCurve, 20, 0.02, 8, false);
+                const nose = new THREE.Mesh(noseGeo, whiteTubeMat);
+                faceGroup.add(nose);
+
+                const mouse = new THREE.Vector2();
+                const targetRotation = new THREE.Vector2();
+                let lastMouseX = 0;
+                let lastMouseY = 0;
+
+                const onMouseMove = (event) => {
+                    mouse.x = (event.clientX - window.innerWidth / 2);
+                    mouse.y = (event.clientY - window.innerHeight / 2);
+                    targetRotation.x = (event.clientY - window.innerHeight / 2) * 0.001; 
+                    targetRotation.y = (event.clientX - window.innerWidth / 2) * 0.001; 
+                };
+
+                document.addEventListener('mousemove', onMouseMove);
+
+                const clock = new THREE.Clock();
+                let currentHugProgress = 0;
+                
+                const animate = () => {
+                    requestAnimationFrame(animate);
+                    const time = clock.getElapsedTime();
+
+                    shaderMaterial.uniforms.uTime.value = time;
+                    shaderMaterial.uniforms.uColor1.value.lerp(new THREE.Color(paletteRef.current.c1), 0.05);
+                    shaderMaterial.uniforms.uColor2.value.lerp(new THREE.Color(paletteRef.current.c2), 0.05);
+                    shaderMaterial.uniforms.uColor3.value.lerp(new THREE.Color(paletteRef.current.c3), 0.05);
+
+                    const targetHug = isHugging ? 1.0 : 0.0;
+                    currentHugProgress = THREE.MathUtils.lerp(currentHugProgress, targetHug, 0.005);
+                    shaderMaterial.uniforms.uHugProgress.value = currentHugProgress;
+
+                    if (!isHugging) {
+                        const deltaX = mouse.x - lastMouseX;
+                        const deltaY = mouse.y - lastMouseY;
+                        const velocity = Math.sqrt(deltaX * deltaX + deltaY * deltaY);
+                        lastMouseX = mouse.x;
+                        lastMouseY = mouse.y;
+
+                        const happyThreshold = 3;  
+
+                        if (velocity > 0.1) {
+                            if (moodTimeoutRef.current) clearTimeout(moodTimeoutRef.current);
+                            
+                            if (velocity > happyThreshold) {
+                                moodRef.current = 'happy';
+                                if (Math.random() > 0.92) spawnBubble(deltaX);
+                            }
+                            moodTimeoutRef.current = setTimeout(() => { moodRef.current = 'neutral'; }, 800);
+                        }
+                    }
+
+                    const targetZ = isHugging ? 0.5 : 0; 
+                    const targetY = isHugging ? 0.0 : Math.sin(time * 1.5) * 0.2; 
+
+                    headGroup.position.z = THREE.MathUtils.lerp(headGroup.position.z, targetZ, 0.005);
+                    headGroup.position.y = THREE.MathUtils.lerp(headGroup.position.y, targetY, 0.005);
+                    
+                    if (isHugging) {
+                        headGroup.rotation.x = THREE.MathUtils.lerp(headGroup.rotation.x, 0, 0.005);
+                        headGroup.rotation.y = THREE.MathUtils.lerp(headGroup.rotation.y, 0, 0.005);
+                        headGroup.rotation.z = THREE.MathUtils.lerp(headGroup.rotation.z, 0, 0.005);
+                    } else {
+                        const maxRotX = 0.5;
+                        const maxRotY = 0.8;
+                        const targetX = Math.max(-maxRotX, Math.min(maxRotX, targetRotation.x));
+                        const targetY = Math.max(-maxRotY, Math.min(maxRotY, targetRotation.y));
+                        headGroup.rotation.x += (targetX - headGroup.rotation.x) * 0.05;
+                        headGroup.rotation.y += (targetY - headGroup.rotation.y) * 0.05;
+                        headGroup.rotation.z = THREE.MathUtils.lerp(headGroup.rotation.z, 0, 0.1);
+                    }
+                    
+                    if (isHugging) {
+                        faceGroup.position.y = THREE.MathUtils.lerp(faceGroup.position.y, -0.5, 0.005);
+                        faceGroup.position.z = THREE.MathUtils.lerp(faceGroup.position.z, 3.0, 0.005); 
+                        faceGroup.scale.setScalar(THREE.MathUtils.lerp(faceGroup.scale.x, 0.4, 0.005));
+                    } else {
+                        faceGroup.position.y = THREE.MathUtils.lerp(faceGroup.position.y, 0, 0.05);
+                        faceGroup.position.z = THREE.MathUtils.lerp(faceGroup.position.z, 0, 0.05);
+                        faceGroup.scale.setScalar(THREE.MathUtils.lerp(faceGroup.scale.x, 1.0, 0.05));
+                    }
+
+                    let currentEmotionKey = isHugging ? 'hug' : moodRef.current;
+                    const targetEmotion = emotions[currentEmotionKey] || emotions.neutral;
+                    const lerpSpeed = 0.1;
+
+                    leftEye.scale.x = THREE.MathUtils.lerp(leftEye.scale.x, targetEmotion.eyeScale.x, lerpSpeed);
+                    leftEye.scale.y = THREE.MathUtils.lerp(leftEye.scale.y, targetEmotion.eyeScale.y, lerpSpeed);
+                    rightEye.scale.x = THREE.MathUtils.lerp(rightEye.scale.x, targetEmotion.eyeScale.x, lerpSpeed);
+                    rightEye.scale.y = THREE.MathUtils.lerp(rightEye.scale.y, targetEmotion.eyeScale.y, lerpSpeed);
+                    
+                    leftEye.position.lerp(new THREE.Vector3(-0.4, 0.2, 2.5), 0.1);
+                    rightEye.position.lerp(new THREE.Vector3(0.4, 0.2, 2.5), 0.1);
+
+                    const leftTargetRot = targetEmotion.browLeft.rot;
+                    const rightTargetRot = targetEmotion.browRight.rot;
+                    leftBrowGroup.rotation.z = THREE.MathUtils.lerp(leftBrowGroup.rotation.z, leftTargetRot, lerpSpeed);
+                    rightBrowGroup.rotation.z = THREE.MathUtils.lerp(rightBrowGroup.rotation.z, rightTargetRot, lerpSpeed);
+                    leftBrowGroup.position.y = THREE.MathUtils.lerp(leftBrowGroup.position.y, leftBrowBasePathY + targetEmotion.browLeft.y, lerpSpeed);
+                    rightBrowGroup.position.y = THREE.MathUtils.lerp(rightBrowGroup.position.y, rightBrowBasePathY + targetEmotion.browRight.y, lerpSpeed);
+
+                    for (let i = bubbles.length - 1; i >= 0; i--) {
+                        const b = bubbles[i];
+                        if (b.mesh.scale.x < b.maxScale) b.mesh.scale.addScalar(b.growSpeed);
+                        b.mesh.position.y += b.speed;
+                        b.life -= 0.015; 
+                        if (b.life < 0.3) {
+                            b.mesh.scale.addScalar(0.01);
+                            b.mesh.material.opacity = b.life; 
+                        } else {
+                            b.mesh.material.opacity = 0.4;
+                        }
+                        if (b.life <= 0) {
+                            bubbleGroup.remove(b.mesh);
+                            b.mesh.geometry.dispose();
+                            b.mesh.material.dispose();
+                            bubbles.splice(i, 1);
+                        }
+                    }
+
+                    renderer.render(scene, camera);
+                };
+
+                animate();
+
+                const handleResize = () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                };
+                window.addEventListener('resize', handleResize);
+
+                return () => {
+                    document.removeEventListener('mousemove', onMouseMove);
+                    window.removeEventListener('resize', handleResize);
+                    if (moodTimeoutRef.current) clearTimeout(moodTimeoutRef.current);
+                    if (mountRef.current) {
+                        mountRef.current.removeChild(renderer.domElement);
+                    }
+                    renderer.dispose();
+                    shaderMaterial.dispose();
+                    sphereGeometry.dispose();
+                };
+            }, [isHugging]);
+
+            const handleBackgroundClick = () => {
+                if (isHugging) return;
+                const moods = ['neutral', 'happy', 'relaxed', 'surprised']; 
+                const currentIndex = moods.indexOf(moodRef.current);
+                const nextIndex = (currentIndex + 1) % moods.length;
+                moodRef.current = moods[nextIndex];
+            };
+
+            const handlePaletteClick = (e) => {
+                e.stopPropagation();
+                const randomPalette = palettes[Math.floor(Math.random() * palettes.length)];
+                paletteRef.current = randomPalette;
+                playSound('color', audioCtxRef);
+            };
+
+            const handleHugClick = (e) => {
+                e.stopPropagation();
+                if (isHugging) return;
+                setIsHugging(true);
+                playSound('hug', audioCtxRef);
+                setTimeout(() => { setIsHugging(false); }, 10000); 
+            };
+
+            return (
+                <div 
+                    className="relative w-full h-screen bg-[#f8f9fa] overflow-hidden font-sans text-slate-800 select-none"
+                    onClick={handleBackgroundClick}
+                >
+                    <div ref={mountRef} className="absolute inset-0 z-0 cursor-pointer" title="Click background to change expression" />
+                    
+                    <div className="absolute top-0 left-0 w-full h-full pointer-events-none z-10 flex flex-col justify-between p-8">
+                        <div className="flex justify-between items-start animate-fade-in" style={{animationDelay: '1s'}}>
+                            <div className="flex items-center gap-2">
+                                <div className="w-8 h-8 rounded-full bg-slate-200/50 backdrop-blur-md flex items-center justify-center">
+                                    <Sparkles size={14} className="text-slate-500" />
+                                </div>
+                                <span className="text-sm font-medium tracking-widest text-slate-400 uppercase">Aurora AI</span>
+                            </div>
+                            <div className="text-xs text-slate-400 font-mono">
+                                {isHugging ? <span className="text-pink-400">MODE: HUGGING...</span> : <>STATUS: ACTIVE<br/>CLICK BG: MOOD</>}
+                            </div>
+                        </div>
+
+                        {showChat && (
+                            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 translate-y-24 pointer-events-auto">
+                                <div className="bg-white/80 backdrop-blur-xl p-4 rounded-2xl shadow-xl shadow-slate-200/50 border border-white max-w-sm">
+                                    <p className="text-slate-600 text-sm leading-relaxed">I am ready to assist. How can I help you visualize your ideas today?</p>
+                                    <div className="mt-3 flex gap-2">
+                                        <input type="text" placeholder="Ask me anything..." className="flex-1 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-cyan-300 transition-colors" />
+                                        <button className="bg-slate-800 text-white rounded-lg p-2 hover:bg-slate-700 transition-colors"><MessageSquare size={16} /></button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="flex justify-center items-end pb-8 pointer-events-auto">
+                            <div 
+                                className="flex gap-4 bg-white/40 backdrop-blur-md px-6 py-3 rounded-full border border-white/50 shadow-sm transition-all hover:bg-white/60 hover:scale-105"
+                                onMouseEnter={() => setIsHovered(true)}
+                                onMouseLeave={() => setIsHovered(false)}
+                            >
+                                <button className="p-2 rounded-full hover:bg-white/50 text-slate-600 transition-colors" onClick={(e) => { e.stopPropagation(); setShowChat(!showChat); }} title="Chat"><MessageSquare size={20} /></button>
+                                <div className="w-px h-8 bg-slate-300/50 my-auto"></div>
+                                <button className="p-2 rounded-full hover:bg-white/50 text-slate-600 transition-colors" onClick={handlePaletteClick} title="Change Color Theme"><Palette size={20} /></button>
+                                <div className="w-px h-8 bg-slate-300/50 my-auto"></div>
+                                <button className={`p-2 rounded-full transition-colors duration-500 ${isHugging ? 'text-pink-500 bg-pink-100' : 'hover:bg-white/50 text-slate-600'}`} onClick={handleHugClick} title="I need a hug"><Droplets size={20} className={isHugging ? "animate-pulse" : ""} /></button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
